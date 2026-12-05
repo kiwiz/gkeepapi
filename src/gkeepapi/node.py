@@ -912,12 +912,13 @@ class NodeSettings(Element):
 class NodeCollaborators(Element):
     """Represents the collaborators on a :class:`TopLevelNode`."""
 
-    __slots__ = ("_collaborators",)
+    __slots__ = ("_collaborators", "_types")
 
     def __init__(self) -> None:
         """Construct a collaborators container"""
         super().__init__()
         self._collaborators = {}
+        self._types = {}
 
     def __len__(self) -> int:
         return len(self._collaborators)
@@ -929,11 +930,17 @@ class NodeCollaborators(Element):
         else:
             self._dirty = False
         self._collaborators = {}
+        self._types = {}
         for collaborator in collaborators_raw:
             email = collaborator.get("email")
             if email is None:
                 continue
             self._collaborators[email] = RoleValue(collaborator["role"])
+            if "type" in collaborator:
+                self._types[email] = (
+                    collaborator["type"],
+                    collaborator.get("auxiliary_type"),
+                )
         for collaborator in requests_raw:
             email = collaborator.get("email")
             if email is None:
@@ -949,9 +956,13 @@ class NodeCollaborators(Element):
             if isinstance(action, ShareRequestValue):
                 requests.append({"email": email, "type": action.value})
             else:
-                collaborators.append(
-                    {"email": email, "role": action.value, "auxiliary_type": "None"},
-                )
+                entry = {"email": email, "role": action.value, "auxiliary_type": "None"}
+                if email in self._types:
+                    type_, auxiliary_type = self._types[email]
+                    entry["type"] = type_
+                    if auxiliary_type is not None:
+                        entry["auxiliary_type"] = auxiliary_type
+                collaborators.append(entry)
         if not clean:
             requests.append(self._dirty)
         else:
@@ -980,6 +991,30 @@ class NodeCollaborators(Element):
             else:
                 self._collaborators[email] = ShareRequestValue.Remove
         self._dirty = True
+
+    def collaborator_type(self, email: str) -> str | None:
+        """Get the type of a collaborator, as reported by the server.
+
+        Args:
+            email: Collaborator email address.
+
+        Returns:
+            The type (e.g. ``USER`` or ``GROUP``), or None if unknown.
+        """
+        return self._types.get(email, (None, None))[0]
+
+    def auxiliary_type(self, email: str) -> str | None:
+        """Get the auxiliary type of a collaborator, as reported by the server.
+
+        A Google family group is a ``GROUP`` collaborator with auxiliary type ``FAMILY``.
+
+        Args:
+            email: Collaborator email address.
+
+        Returns:
+            The auxiliary type (e.g. ``NONE`` or ``FAMILY``), or None if unknown.
+        """
+        return self._types.get(email, (None, None))[1]
 
     def all(self) -> list[str]:
         """Get all collaborators.
@@ -1455,8 +1490,10 @@ class TopLevelNode(Node):
         self._title = raw.get("title", "")
         self.labels.load(raw.get("labelIds", []))
 
+        # The server sends collaborators as "roleInfo"; save() stores them as
+        # "collaborators", so accept both to restore a dump() correctly.
         self.collaborators.load(
-            raw.get("roleInfo", []),
+            raw.get("roleInfo", raw.get("collaborators", [])),
             raw.get("shareRequests", []),
         )
         self._moved = "moved" in raw
