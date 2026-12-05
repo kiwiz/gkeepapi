@@ -663,6 +663,43 @@ class CollaboratorTests(unittest.TestCase):
         n.collaborators.remove(collab)
         self.assertTrue(n.dirty)
 
+    def test_load_keeps_type(self):
+        raw = [
+            {"email": "owner@google.com", "role": "O", "type": "USER", "auxiliary_type": "NONE"},
+            {"email": "family@google.com", "role": "W", "type": "GROUP", "auxiliary_type": "FAMILY"},
+        ]
+        c = node.NodeCollaborators()
+        c.load(raw, [])
+
+        self.assertEqual("GROUP", c.collaborator_type("family@google.com"))
+        self.assertEqual("FAMILY", c.auxiliary_type("family@google.com"))
+        self.assertEqual("USER", c.collaborator_type("owner@google.com"))
+        self.assertIsNone(c.collaborator_type("unknown@google.com"))
+
+        collaborators, _ = c.save()
+        self.assertIn(
+            {"email": "family@google.com", "role": "W", "type": "GROUP", "auxiliary_type": "FAMILY"},
+            collaborators,
+        )
+
+    def test_node_dump_load_keeps_collaborators(self):
+        a = node.Note()
+        a.load(
+            dict(
+                a.save(False),
+                roleInfo=[
+                    {"email": "owner@google.com", "role": "O"},
+                    {"email": "user@google.com", "role": "W"},
+                ],
+            )
+        )
+
+        b = node.Note()
+        b.load(a.save(False))
+        self.assertEqual(
+            ["owner@google.com", "user@google.com"], sorted(b.collaborators.all())
+        )
+
 
 class BlobTests(unittest.TestCase):
     def test_save_load(self):
